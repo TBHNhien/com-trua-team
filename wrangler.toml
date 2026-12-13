@@ -5,5 +5,5 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "com-trua-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "25ead108-37e1-418d-8660-7bcbd9a18357"
 migrations_dir = "migrations"
