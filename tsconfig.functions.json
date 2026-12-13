@@ -9,5 +9,5 @@
     "strict": true,
     "noEmit": true
   },
-  "include": ["functions"]
+  "include": ["functions", "server"]
 }

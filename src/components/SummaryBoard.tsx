@@ -9,13 +9,12 @@ import {
   Users,
   UtensilsCrossed,
 } from 'lucide-react';
-import type { TodayPayload } from '../types';
+import type { AuthUser, OrderItem, TodayPayload } from '../types';
 import { buildZaloSummaryText, formatTimeVn, formatVnd } from '../utils';
 
 interface SummaryBoardProps {
   data: TodayPayload;
-  myName: string;
-  adminPin: string | null;
+  currentUser: AuthUser;
   onDeleteOrder: (id: number) => Promise<void>;
   onTogglePaid: (id: number, paid: boolean) => Promise<void>;
   onToast: (msg: string) => void;
@@ -23,8 +22,7 @@ interface SummaryBoardProps {
 
 export function SummaryBoard({
   data,
-  myName,
-  adminPin,
+  currentUser,
   onDeleteOrder,
   onTogglePaid,
   onToast,
@@ -33,9 +31,16 @@ export function SummaryBoard({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [copiedBank, setCopiedBank] = useState(false);
 
+  const isStaff = currentUser.role === 'admin' || currentUser.role === 'manager';
+  const isLocked = data.session.status !== 'open';
+
+  const canDeleteOrder = (ord: OrderItem) => {
+    if (isStaff) return true;
+    return !isLocked && ord.user_id === currentUser.id;
+  };
+
   const handleCopySummary = async () => {
-    const text = buildZaloSummaryText(data);
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(buildZaloSummaryText(data));
     setCopiedSummary(true);
     onToast('Đã copy bảng chốt đơn! Dán thẳng vào nhóm Zalo nhé.');
     setTimeout(() => setCopiedSummary(false), 2500);
@@ -49,23 +54,16 @@ export function SummaryBoard({
     setTimeout(() => setCopiedBank(false), 2000);
   };
 
-  const isLocked = data.session.status !== 'open';
-
   return (
     <div className="space-y-5">
-      {/* Top KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">Tổng số phần</p>
-          <p className="mt-1 text-2xl font-extrabold text-stone-900">
-            {data.summary.total_quantity}
-          </p>
+          <p className="mt-1 text-2xl font-extrabold text-stone-900">{data.summary.total_quantity}</p>
         </div>
         <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">Người tham gia</p>
-          <p className="mt-1 text-2xl font-extrabold text-stone-900">
-            {data.summary.member_count}
-          </p>
+          <p className="mt-1 text-2xl font-extrabold text-stone-900">{data.summary.member_count}</p>
         </div>
         <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">Tổng tiền đơn</p>
@@ -81,7 +79,7 @@ export function SummaryBoard({
         </div>
       </div>
 
-      {/* Bank info + Copy Zalo button */}
+      {/* Bank info + Copy Zalo */}
       <div className="flex flex-col gap-3 rounded-2xl border border-orange-200/80 bg-gradient-to-r from-orange-50 to-amber-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-orange-600 shadow-xs">
@@ -92,7 +90,7 @@ export function SummaryBoard({
               Thông tin chuyển khoản
             </p>
             <p className="mt-0.5 text-sm font-bold text-stone-900">
-              {data.session.bank_info || 'Chưa cập nhật số tài khoản (vào Quản trị để thêm)'}
+              {data.session.bank_info || 'Chưa cập nhật số tài khoản'}
             </p>
           </div>
         </div>
@@ -152,7 +150,6 @@ export function SummaryBoard({
         </button>
       </div>
 
-      {/* Empty state */}
       {data.orders.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50 text-3xl">
@@ -165,14 +162,10 @@ export function SummaryBoard({
         </div>
       ) : (
         <>
-          {/* Tab 1: Gom theo món (để đọc cho quán) */}
           {subTab === 'dish' && (
             <div className="space-y-3">
               {data.summary.by_dish.map((dish) => (
-                <div
-                  key={dish.menu_item_id}
-                  className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-xs"
-                >
+                <div key={dish.menu_item_id} className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-xs">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-2xl">
@@ -211,16 +204,13 @@ export function SummaryBoard({
             </div>
           )}
 
-          {/* Tab 2: Theo từng người (để thu tiền) */}
           {subTab === 'member' && (
             <div className="space-y-3">
               {data.summary.by_member.map((member) => {
-                const isMe =
-                  myName.trim() !== '' &&
-                  member.member_name.toLowerCase() === myName.trim().toLowerCase();
+                const isMe = member.user_id === currentUser.id;
                 return (
                   <div
-                    key={member.member_name}
+                    key={`${member.user_id || member.member_name}`}
                     className={`rounded-2xl border bg-white p-4 shadow-xs ${
                       isMe ? 'border-orange-300 ring-1 ring-orange-200' : 'border-stone-200/80'
                     }`}
@@ -239,7 +229,10 @@ export function SummaryBoard({
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-stone-500">{member.total_quantity} phần</p>
+                          <p className="text-xs text-stone-500">
+                            {member.total_quantity} phần
+                            {member.user_email ? ` • ${member.user_email}` : ''}
+                          </p>
                         </div>
                       </div>
                       <div className="text-right">
@@ -260,10 +253,7 @@ export function SummaryBoard({
 
                     <div className="mt-3 divide-y divide-stone-100 border-t border-stone-100 pt-2">
                       {member.orders.map((ord) => (
-                        <div
-                          key={ord.id}
-                          className="flex items-center justify-between gap-2 py-2 text-sm"
-                        >
+                        <div key={ord.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                           <div className="min-w-0">
                             <p className="font-medium text-stone-800">
                               {ord.item_emoji} {ord.quantity}x {ord.item_name}
@@ -271,12 +261,10 @@ export function SummaryBoard({
                                 ({formatVnd(ord.item_price * ord.quantity)})
                               </span>
                             </p>
-                            {ord.note && (
-                              <p className="text-xs text-amber-700">Ghi chú: {ord.note}</p>
-                            )}
+                            {ord.note && <p className="text-xs text-amber-700">Ghi chú: {ord.note}</p>}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
-                            {adminPin && (
+                            {isStaff && (
                               <button
                                 type="button"
                                 onClick={() => onTogglePaid(ord.id, !ord.paid)}
@@ -285,13 +273,12 @@ export function SummaryBoard({
                                     ? 'bg-emerald-500 text-white hover:bg-emerald-600'
                                     : 'border border-stone-200 bg-stone-50 text-stone-600 hover:bg-emerald-50 hover:text-emerald-700'
                                 }`}
-                                title="Đánh dấu đã thu tiền"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 {ord.paid ? 'Đã CK' : 'Thu tiền'}
                               </button>
                             )}
-                            {(!isLocked || adminPin) && (
+                            {canDeleteOrder(ord) && (
                               <button
                                 type="button"
                                 onClick={() => onDeleteOrder(ord.id)}
@@ -311,7 +298,6 @@ export function SummaryBoard({
             </div>
           )}
 
-          {/* Tab 3: Lịch sử đặt */}
           {subTab === 'feed' && (
             <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200/80 bg-white shadow-xs">
               {data.orders.map((ord) => (
@@ -322,9 +308,8 @@ export function SummaryBoard({
                     </span>
                     <div>
                       <p className="text-sm font-bold text-stone-900">
-                        {ord.member_name}{' '}
-                        <span className="font-normal text-stone-500">đặt</span> {ord.quantity}x{' '}
-                        {ord.item_name}
+                        {ord.member_name} <span className="font-normal text-stone-500">đặt</span>{' '}
+                        {ord.quantity}x {ord.item_name}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-stone-500">
                         <span>{formatVnd(ord.item_price * ord.quantity)}</span>
@@ -339,7 +324,7 @@ export function SummaryBoard({
                       </div>
                     </div>
                   </div>
-                  {(!isLocked || adminPin) && (
+                  {canDeleteOrder(ord) && (
                     <button
                       type="button"
                       onClick={() => onDeleteOrder(ord.id)}

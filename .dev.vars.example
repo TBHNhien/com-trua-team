@@ -1,6 +1,14 @@
 # Copy file này thành .dev.vars khi chạy local với Wrangler (KHÔNG commit .dev.vars lên GitHub)
-ADMIN_PIN=1234
+APP_URL=http://localhost:8788
+
+# Email luôn được tự động gán quyền Admin (ngoài ra tài khoản đầu tiên đăng ký cũng tự thành Admin)
+ADMIN_EMAIL=
+
+# Gửi email Quên mật khẩu miễn phí qua Resend (https://resend.com - Free 3.000 email/tháng)
+RESEND_API_KEY=
+MAIL_FROM=Com Trua Team <onboarding@resend.dev>
+
+# Gửi thông báo nhóm Telegram / Webhook Zalo (tùy chọn)
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
 ZALO_WEBHOOK_URL=
-APP_URL=http://localhost:8788

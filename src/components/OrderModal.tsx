@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import type { MenuItem } from '../types';
+import type { AuthUser, MenuItem } from '../types';
 import { formatVnd } from '../utils';
 
 interface OrderModalProps {
   item: MenuItem | null;
-  defaultName: string;
+  currentUser: AuthUser;
   submitting: boolean;
   onClose: () => void;
   onSubmit: (payload: { member_name: string; quantity: number; note: string }) => Promise<void>;
@@ -21,20 +21,19 @@ const QUICK_NOTES = [
   'Không đồ chua',
 ];
 
-export function OrderModal({ item, defaultName, submitting, onClose, onSubmit }: OrderModalProps) {
-  const [name, setName] = useState(defaultName);
+export function OrderModal({ item, currentUser, submitting, onClose, onSubmit }: OrderModalProps) {
+  const canOrderForOthers = currentUser.role === 'admin' || currentUser.role === 'manager';
+  const [name, setName] = useState(currentUser.full_name);
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState('');
-  const [error, setError] = useState('');
 
   useEffect(() => {
     if (item) {
-      setName(defaultName);
+      setName(currentUser.full_name);
       setQuantity(1);
       setNote('');
-      setError('');
     }
-  }, [item, defaultName]);
+  }, [item, currentUser.full_name]);
 
   if (!item) return null;
 
@@ -53,12 +52,11 @@ export function OrderModal({ item, defaultName, submitting, onClose, onSubmit }:
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      setError('Bạn nhập tên để team biết ai đặt nhé!');
-      return;
-    }
-    setError('');
-    await onSubmit({ member_name: name.trim(), quantity, note: note.trim() });
+    await onSubmit({
+      member_name: canOrderForOthers ? name.trim() || currentUser.full_name : currentUser.full_name,
+      quantity,
+      note: note.trim(),
+    });
   };
 
   return (
@@ -102,17 +100,15 @@ export function OrderModal({ item, defaultName, submitting, onClose, onSubmit }:
 
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-stone-700">
-              Tên của bạn <span className="text-red-500">*</span>
+              Người đặt {canOrderForOthers && <span className="text-xs font-normal text-stone-400">(Quản lý có thể đổi tên để đặt hộ)</span>}
             </label>
             <input
               type="text"
               value={name}
+              disabled={!canOrderForOthers}
               onChange={(e) => setName(e.target.value)}
-              placeholder="VD: Minh Anh, Tuấn Dev..."
-              className="w-full rounded-xl border border-stone-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
-              autoFocus={!defaultName}
+              className="w-full rounded-xl border border-stone-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 disabled:bg-stone-100 disabled:text-stone-600"
             />
-            {error && <p className="mt-1 text-xs font-medium text-red-600">{error}</p>}
           </div>
 
           <div className="flex items-center justify-between rounded-2xl border border-stone-200 bg-stone-50/70 px-4 py-3">

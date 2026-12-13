@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Bug,
   Calendar,
   Clock,
   Flame,
+  History,
   ListChecks,
   Lock,
+  LogOut,
   Plus,
   RefreshCw,
   Search,
@@ -14,69 +17,111 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { AdminPanel } from './components/AdminPanel';
+import { AuthScreen } from './components/AuthScreen';
+import { FeedbackTab } from './components/FeedbackTab';
+import { HistoryTab } from './components/HistoryTab';
 import { OrderModal } from './components/OrderModal';
 import { SummaryBoard } from './components/SummaryBoard';
-import type { MenuItem, TodayPayload } from './types';
-import { formatDateVi, formatVnd } from './utils';
+import type { AuthUser, MenuItem, TodayPayload } from './types';
+import { formatDateVi, formatVnd, getRoleMeta } from './utils';
 
-const NAME_STORAGE_KEY = 'com_trua_member_name';
-const ADMIN_PIN_STORAGE_KEY = 'com_trua_admin_pin';
+type TabKey = 'menu' | 'orders' | 'history' | 'feedback' | 'admin';
+
+const TAB_SCREEN_NAME: Record<TabKey, string> = {
+  menu: 'Thực đơn hôm nay',
+  orders: 'Danh sách đã đặt (Tổng hợp)',
+  history: 'Lịch sử đặt món của tôi',
+  feedback: 'Thực đơn hôm nay',
+  admin: 'Trang Quản trị (Admin / CRUD Menu)',
+};
 
 export default function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [userCount, setUserCount] = useState(0);
+  const [emailConfigured, setEmailConfigured] = useState(false);
+
   const [data, setData] = useState<TodayPayload | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'admin'>('menu');
+  const [activeTab, setActiveTab] = useState<TabKey>('menu');
+  const [lastScreenName, setLastScreenName] = useState('Thực đơn hôm nay');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('Tất cả');
   const [orderingItem, setOrderingItem] = useState<MenuItem | null>(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
-
-  const [myName, setMyName] = useState(() => localStorage.getItem(NAME_STORAGE_KEY) || '');
-  const [adminPin, setAdminPin] = useState<string | null>(() =>
-    sessionStorage.getItem(ADMIN_PIN_STORAGE_KEY)
-  );
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
     setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
-    }, 3200);
+    }, 3400);
   }, []);
 
-  const fetchData = useCallback(async (date?: string, silent = false) => {
-    if (silent) setRefreshing(true);
-    else setLoading(true);
-    setError('');
+  const checkAuth = useCallback(async () => {
     try {
-      const payload = await api.getToday(date || undefined);
-      setData(payload);
-      if (!date) setSelectedDate(payload.session.date);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được dữ liệu thực đơn.');
+      const me = await api.getMe();
+      setUser(me.user);
+      setUserCount(me.user_count);
+      setEmailConfigured(me.email_configured);
+    } catch {
+      setUser(null);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      setAuthChecked(true);
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    checkAuth();
+  }, [checkAuth]);
 
-  // Auto-refresh mỗi 30s để đồng bộ đơn của team realtime
+  const fetchData = useCallback(
+    async (date?: string, silent = false) => {
+      if (!user) return;
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setError('');
+      try {
+        const payload = await api.getToday(date || undefined);
+        setData(payload);
+        if (!date) setSelectedDate(payload.session.date);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Không tải được dữ liệu thực đơn.';
+        setError(msg);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user]
+  );
+
   useEffect(() => {
+    if (user) {
+      fetchData();
+    }
+  }, [user, fetchData]);
+
+  useEffect(() => {
+    if (!user) return;
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         fetchData(selectedDate, true);
       }
     }, 30000);
     return () => clearInterval(timer);
-  }, [fetchData, selectedDate]);
+  }, [user, fetchData, selectedDate]);
+
+  const switchTab = (tab: TabKey) => {
+    if (tab === 'feedback' && activeTab !== 'feedback') {
+      setLastScreenName(TAB_SCREEN_NAME[activeTab]);
+    }
+    setActiveTab(tab);
+  };
 
   const categories = useMemo(() => {
     if (!data) return ['Tất cả'];
@@ -99,22 +144,16 @@ export default function App() {
       if (category !== 'Tất cả' && item.category !== category) return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        return (
-          item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)
-        );
+        return item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
       }
       return true;
     });
   }, [data, category, search]);
 
   const myTodaySummary = useMemo(() => {
-    if (!data || !myName.trim()) return null;
-    return (
-      data.summary.by_member.find(
-        (m) => m.member_name.toLowerCase() === myName.trim().toLowerCase()
-      ) || null
-    );
-  }, [data, myName]);
+    if (!data || !user) return null;
+    return data.summary.by_member.find((m) => m.user_id === user.id) || null;
+  }, [data, user]);
 
   const handleOrderSubmit = async (payload: {
     member_name: string;
@@ -124,8 +163,6 @@ export default function App() {
     if (!data || !orderingItem) return;
     setSubmittingOrder(true);
     try {
-      localStorage.setItem(NAME_STORAGE_KEY, payload.member_name);
-      setMyName(payload.member_name);
       const res = await api.createOrder({
         date: data.session.date,
         menu_item_id: orderingItem.id,
@@ -143,7 +180,7 @@ export default function App() {
 
   const handleDeleteOrder = async (id: number) => {
     try {
-      const res = await api.deleteOrder(id, adminPin || undefined);
+      const res = await api.deleteOrder(id);
       setData(res.data);
       showToast('Đã hủy món thành công.');
     } catch (err) {
@@ -152,9 +189,8 @@ export default function App() {
   };
 
   const handleTogglePaid = async (id: number, paid: boolean) => {
-    if (!adminPin) return;
     try {
-      const res = await api.togglePaid(id, paid, adminPin);
+      const res = await api.togglePaid(id, paid);
       setData(res.data);
       showToast(paid ? 'Đã đánh dấu đã chuyển khoản ✓' : 'Đã bỏ đánh dấu thanh toán');
     } catch (err) {
@@ -162,15 +198,12 @@ export default function App() {
     }
   };
 
-  const handleUnlockAdmin = (pin: string) => {
-    sessionStorage.setItem(ADMIN_PIN_STORAGE_KEY, pin);
-    setAdminPin(pin);
-  };
-
-  const handleLockAdmin = () => {
-    sessionStorage.removeItem(ADMIN_PIN_STORAGE_KEY);
-    setAdminPin(null);
-    showToast('Đã thoát chế độ Quản trị.');
+  const handleLogout = async () => {
+    await api.logout().catch(() => {});
+    setUser(null);
+    setData(null);
+    setActiveTab('menu');
+    await checkAuth();
   };
 
   const handleDateChange = (date: string) => {
@@ -178,6 +211,34 @@ export default function App() {
     fetchData(date, true);
   };
 
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-stone-50">
+        <div className="text-center">
+          <div className="mx-auto flex h-12 w-12 animate-pulse items-center justify-center rounded-2xl bg-orange-500 text-2xl">
+            🍱
+          </div>
+          <p className="mt-3 text-xs font-semibold text-stone-500">Đang kiểm tra phiên đăng nhập...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthScreen
+        userCount={userCount}
+        emailConfigured={emailConfigured}
+        onAuthenticated={(u) => {
+          setUser(u);
+          showToast(`Xin chào ${u.full_name}!`);
+        }}
+      />
+    );
+  }
+
+  const isStaff = user.role === 'admin' || user.role === 'manager';
+  const roleMeta = getRoleMeta(user.role);
   const isOpen = data?.session.status === 'open';
 
   return (
@@ -194,14 +255,14 @@ export default function App() {
                 Cơm Trưa Team
               </h1>
               <p className="hidden text-[11px] font-medium text-stone-500 sm:block">
-                Đặt nhanh 5 giây • Chạy trên Cloudflare Workers + D1
+                Cloudflare Workers + D1 • Đặt cơm nội bộ
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             {data && (
-              <div className="relative hidden items-center sm:flex">
+              <div className="relative hidden items-center md:flex">
                 <Calendar className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-stone-400" />
                 <input
                   type="date"
@@ -211,6 +272,7 @@ export default function App() {
                 />
               </div>
             )}
+
             <button
               type="button"
               onClick={() => fetchData(selectedDate, true)}
@@ -220,15 +282,32 @@ export default function App() {
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-orange-500' : ''}`} />
             </button>
+
+            <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 py-1 pl-2.5 pr-1.5">
+              <div className="hidden text-right sm:block">
+                <p className="text-xs font-bold leading-tight text-stone-900">{user.full_name}</p>
+                <span className={`inline-block rounded-full px-1.5 py-0.2 text-[10px] font-bold ${roleMeta.badgeClass}`}>
+                  {roleMeta.label}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-stone-500 transition hover:bg-rose-50 hover:text-rose-600"
+                title="Đăng xuất"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-5xl gap-1 px-4 pb-2.5">
+        <div className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2.5">
           <button
             type="button"
-            onClick={() => setActiveTab('menu')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition sm:flex-none sm:px-5 sm:text-sm ${
+            onClick={() => switchTab('menu')}
+            className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
               activeTab === 'menu'
                 ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20'
                 : 'text-stone-600 hover:bg-stone-100'
@@ -237,10 +316,11 @@ export default function App() {
             <Utensils className="h-4 w-4" />
             Thực đơn
           </button>
+
           <button
             type="button"
-            onClick={() => setActiveTab('orders')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition sm:flex-none sm:px-5 sm:text-sm ${
+            onClick={() => switchTab('orders')}
+            className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
               activeTab === 'orders'
                 ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20'
                 : 'text-stone-600 hover:bg-stone-100'
@@ -251,33 +331,64 @@ export default function App() {
             {data && data.summary.total_quantity > 0 && (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold ${
-                  activeTab === 'orders'
-                    ? 'bg-white/25 text-white'
-                    : 'bg-orange-100 text-orange-700'
+                  activeTab === 'orders' ? 'bg-white/25 text-white' : 'bg-orange-100 text-orange-700'
                 }`}
               >
                 {data.summary.total_quantity}
               </span>
             )}
           </button>
+
           <button
             type="button"
-            onClick={() => setActiveTab('admin')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition sm:flex-none sm:px-5 sm:text-sm ${
-              activeTab === 'admin'
-                ? 'bg-stone-900 text-white shadow-sm'
+            onClick={() => switchTab('history')}
+            className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+              activeTab === 'history'
+                ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20'
                 : 'text-stone-600 hover:bg-stone-100'
             }`}
           >
-            <Settings className="h-4 w-4" />
-            Quản trị
+            <History className="h-4 w-4" />
+            Lịch sử của tôi
           </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab('feedback')}
+            className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+              activeTab === 'feedback'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Bug className="h-4 w-4" />
+            Báo lỗi / Feedback
+          </button>
+
+          {isStaff && (
+            <button
+              type="button"
+              onClick={() => switchTab('admin')}
+              className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+                activeTab === 'admin'
+                  ? 'bg-stone-900 text-white shadow-sm'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <Settings className="h-4 w-4" />
+              Quản trị
+            </button>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
       <main className="mx-auto max-w-5xl px-4 pt-5">
-        {loading ? (
+        {activeTab === 'history' ? (
+          <HistoryTab />
+        ) : activeTab === 'feedback' ? (
+          <FeedbackTab defaultScreenName={lastScreenName} onToast={showToast} />
+        ) : loading ? (
           <div className="space-y-4">
             <div className="h-36 animate-pulse rounded-3xl bg-stone-200/70" />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -364,11 +475,10 @@ export default function App() {
                   <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
                     <Lock className="h-4 w-4 shrink-0" />
                     Đơn cơm ngày {formatDateVi(data.session.date)} đã chốt. Bạn có thể xem tổng hợp
-                    ở tab <b className="mx-1">Đã đặt</b> hoặc nhờ Admin mở lại nhé.
+                    ở tab <b className="mx-1">Đã đặt</b>.
                   </div>
                 )}
 
-                {/* Search + Category Filters */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex gap-1.5 overflow-x-auto pb-1">
                     {categories.map((cat) => (
@@ -399,7 +509,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Dish Grid */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredMenu.map((item) => {
                     const count = dishOrderCount.get(item.id) || 0;
@@ -466,21 +575,18 @@ export default function App() {
             {activeTab === 'orders' && (
               <SummaryBoard
                 data={data}
-                myName={myName}
-                adminPin={adminPin}
+                currentUser={user}
                 onDeleteOrder={handleDeleteOrder}
                 onTogglePaid={handleTogglePaid}
                 onToast={showToast}
               />
             )}
 
-            {/* Tab 3: Quản trị */}
-            {activeTab === 'admin' && (
+            {/* Tab 5: Quản trị (Admin / Manager) */}
+            {activeTab === 'admin' && isStaff && (
               <AdminPanel
+                currentUser={user}
                 data={data}
-                adminPin={adminPin}
-                onUnlock={handleUnlockAdmin}
-                onLockAdmin={handleLockAdmin}
                 onDataUpdated={setData}
                 onToast={showToast}
               />
@@ -494,7 +600,7 @@ export default function App() {
         <div className="fixed inset-x-0 bottom-4 z-30 mx-auto max-w-md px-4">
           <button
             type="button"
-            onClick={() => setActiveTab('orders')}
+            onClick={() => switchTab('orders')}
             className="flex w-full items-center justify-between rounded-2xl bg-stone-900 px-4 py-3 text-left text-white shadow-xl shadow-stone-900/25 transition hover:bg-stone-800"
           >
             <div>
@@ -516,7 +622,7 @@ export default function App() {
       {/* Order Modal */}
       <OrderModal
         item={orderingItem}
-        defaultName={myName}
+        currentUser={user}
         submitting={submittingOrder}
         onClose={() => setOrderingItem(null)}
         onSubmit={handleOrderSubmit}
@@ -524,7 +630,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed right-4 top-20 z-50 max-w-sm animate-bounce">
+        <div className="fixed right-4 top-20 z-50 max-w-sm">
           <div
             className={`rounded-2xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
               toast.isError ? 'bg-rose-600' : 'bg-stone-900'
