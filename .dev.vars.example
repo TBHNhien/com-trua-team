@@ -1,0 +1,6 @@
+# Copy file này thành .dev.vars khi chạy local với Wrangler (KHÔNG commit .dev.vars lên GitHub)
+ADMIN_PIN=1234
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+ZALO_WEBHOOK_URL=
+APP_URL=http://localhost:8788

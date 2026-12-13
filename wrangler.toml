@@ -1,0 +1,9 @@
+name = "com-trua-team"
+compatibility_date = "2025-05-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "com-trua-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
