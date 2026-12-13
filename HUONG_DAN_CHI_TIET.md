@@ -1,6 +1,11 @@
 # 🍱 Cơm Trưa Team — Hướng Dẫn Chi Tiết Từ A–Z (Cloudflare Workers + Pages + D1 Miễn Phí 100%)
 
-Ứng dụng đặt cơm trưa cho team văn phòng chạy **hoàn toàn miễn phí** trên hệ sinh thái Cloudflare (**không cần thuê VPS**), tự động build & deploy mỗi khi `git push`, hỗ trợ **Database D1 (SQLite)** và **gửi thông báo vào nhóm Telegram / copy nhanh dán Zalo**.
+* **🌐 Trang web đang chạy Live:** https://com-trua-team.pages.dev
+* **📦 Mã nguồn GitHub:** https://github.com/TBHNhien/com-trua-team
+* **🗄️ Cloudflare D1 Database:** `com-trua-db` (`25ead108-37e1-418d-8660-7bcbd9a18357`, khu vực Asia-Pacific)
+* **🔑 Mã PIN Quản trị (Admin) mặc định:** `1234` *(nên đổi bằng biến `ADMIN_PIN` trong Cloudflare Pages → Settings → Variables and Secrets)*
+
+Ứng dụng đặt cơm trưa cho team văn phòng chạy **hoàn toàn miễn phí** trên hệ sinh thái Cloudflare (**không cần thuê VPS**), tự động build & deploy mỗi khi `git push`, hỗ trợ **Full CRUD thực đơn**, **Database D1 (SQLite)** và **gửi thông báo vào nhóm Telegram / copy nhanh dán Zalo**.
 
 ---
 

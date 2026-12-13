@@ -1,8 +1,9 @@
 # 🍱 Cơm Trưa Team
 
-Ứng dụng đặt cơm trưa văn phòng chạy **100% miễn phí** trên **Cloudflare Pages + Cloudflare Workers (Hono) + Cloudflare D1 (SQLite)**, hỗ trợ gửi thông báo nhóm qua **Telegram Bot** và **1-click Copy Zalo**.
+* **🌐 Live Demo:** https://com-trua-team.pages.dev
+* **📖 Hướng dẫn chi tiết (kèm ảnh tô đỏ các bước `1 → 2 → 3`):** [HUONG_DAN_CHI_TIET.md](./HUONG_DAN_CHI_TIET.md)
 
-👉 Xem hướng dẫn chi tiết từng bước (kèm ảnh minh họa tô đỏ `1 → 2 → 3`) tại: **[HUONG_DAN_CHI_TIET.md](./HUONG_DAN_CHI_TIET.md)**
+Ứng dụng đặt cơm trưa văn phòng (nhân viên đặt món dựa trên thực đơn **Full CRUD** do Admin quản lý) chạy **100% miễn phí** trên **Cloudflare Pages + Cloudflare Workers (Hono) + Cloudflare D1 (SQLite)**, hỗ trợ gửi thông báo nhóm qua **Telegram Bot** và **1-click Copy Zalo**.
 
 ## Chạy nhanh cục bộ
 ```bash
