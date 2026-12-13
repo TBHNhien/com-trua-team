@@ -5,16 +5,19 @@ import {
   ClipboardCopy,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Lock,
+  Pencil,
   Plus,
   Save,
   Send,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
-import type { TodayPayload } from '../types';
+import type { MenuItem, TodayPayload } from '../types';
 import { buildZaloInviteText, formatVnd } from '../utils';
 
 interface AdminPanelProps {
@@ -47,13 +50,20 @@ export function AdminPanel({
   const [bankInfo, setBankInfo] = useState(data.session.bank_info);
   const [savingSession, setSavingSession] = useState(false);
 
-  // New menu item form
+  // Create / Edit menu item form
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newPrice, setNewPrice] = useState('45000');
   const [newCategory, setNewCategory] = useState('Cơm chính');
   const [newEmoji, setNewEmoji] = useState('🍱');
-  const [addingMenu, setAddingMenu] = useState(false);
+  const [savingMenu, setSavingMenu] = useState(false);
+
+  // Bulk import from text (copy-paste daily menu)
+  const [showBulk, setShowBulk] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkReplace, setBulkReplace] = useState(false);
+  const [importingBulk, setImportingBulk] = useState(false);
 
   // Notify loading
   const [notifying, setNotifying] = useState<string | null>(null);
@@ -65,6 +75,25 @@ export function AdminPanel({
     setNote(data.session.note);
     setBankInfo(data.session.bank_info);
   }, [data.session]);
+
+  const resetMenuForm = () => {
+    setEditingId(null);
+    setNewName('');
+    setNewDesc('');
+    setNewPrice('45000');
+    setNewCategory('Cơm chính');
+    setNewEmoji('🍱');
+  };
+
+  const startEditItem = (item: MenuItem) => {
+    setEditingId(item.id);
+    setNewName(item.name);
+    setNewDesc(item.description);
+    setNewPrice(String(item.price));
+    setNewCategory(item.category);
+    setNewEmoji(item.emoji);
+    setShowBulk(false);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +120,7 @@ export function AdminPanel({
           Đăng nhập Quản trị (Admin)
         </h2>
         <p className="mt-1 text-center text-sm text-stone-500">
-          Nhập mã PIN để sửa thực đơn, chốt đơn, đánh dấu thu tiền và gửi thông báo Telegram.
+          Nhập mã PIN để thêm/sửa/xóa thực đơn (CRUD), chốt đơn, đánh dấu thu tiền và gửi thông báo Telegram.
         </p>
 
         <form onSubmit={handleLogin} className="mt-5 space-y-3">
@@ -203,27 +232,89 @@ export function AdminPanel({
     }
   };
 
-  const handleAddMenu = async (e: React.FormEvent) => {
+  const handleSaveMenu = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    setAddingMenu(true);
+    setSavingMenu(true);
     try {
-      const res = await api.addMenuItem(adminPin, {
+      if (editingId !== null) {
+        const res = await api.updateMenuItem(adminPin, editingId, {
+          name: newName.trim(),
+          description: newDesc.trim(),
+          price: Number(newPrice) || 0,
+          category: newCategory,
+          emoji: newEmoji,
+        });
+        onDataUpdated(res.data);
+        resetMenuForm();
+        onToast('Đã cập nhật món ăn thành công!');
+      } else {
+        const res = await api.addMenuItem(adminPin, {
+          date: data.session.date,
+          name: newName.trim(),
+          description: newDesc.trim(),
+          price: Number(newPrice) || 0,
+          category: newCategory,
+          emoji: newEmoji,
+        });
+        onDataUpdated(res.data);
+        resetMenuForm();
+        onToast('Đã thêm món mới vào thực đơn!');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Lỗi lưu món ăn', true);
+    } finally {
+      setSavingMenu(false);
+    }
+  };
+
+  const handleBulkImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = bulkText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const parsed: Array<{ name: string; price: number; category: string; emoji: string }> = [];
+    for (const line of lines) {
+      // Hỗ trợ các kiểu: "Cơm sườn - 45000", "Cơm sườn | 45k", "Cơm sườn: 45.000đ"
+      const match = line.match(/^(.+?)\s*[-|:]\s*([\d.,]+)\s*(k|đ|d|vnd)?$/i);
+      if (match) {
+        const name = match[1].replace(/^[•\-*\d.)\s]+/, '').trim();
+        let rawNum = Number(match[2].replace(/[.,]/g, ''));
+        if ((match[3] || '').toLowerCase() === 'k' || (rawNum > 0 && rawNum < 500)) {
+          rawNum = rawNum * 1000;
+        }
+        if (name && Number.isFinite(rawNum)) {
+          parsed.push({ name, price: rawNum, category: 'Cơm chính', emoji: '🍱' });
+        }
+      }
+    }
+
+    if (parsed.length === 0) {
+      onToast('Không đọc được món nào. Nhập dạng mỗi dòng: Tên món - 45000 (hoặc 45k)', true);
+      return;
+    }
+
+    if (bulkReplace && !window.confirm('Thay toàn bộ menu hôm nay bằng danh sách mới? Các đơn đã đặt hôm nay cũng sẽ bị xóa.')) {
+      return;
+    }
+
+    setImportingBulk(true);
+    try {
+      const res = await api.bulkAddMenu(adminPin, {
         date: data.session.date,
-        name: newName.trim(),
-        description: newDesc.trim(),
-        price: Number(newPrice) || 0,
-        category: newCategory,
-        emoji: newEmoji,
+        replace_existing: bulkReplace,
+        items: parsed,
       });
       onDataUpdated(res.data);
-      setNewName('');
-      setNewDesc('');
-      onToast('Đã thêm món mới vào thực đơn!');
+      setBulkText('');
+      setShowBulk(false);
+      onToast(`Đã nhập thành công ${res.added} món vào thực đơn!`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Lỗi thêm món', true);
+      onToast(err instanceof Error ? err.message : 'Lỗi nhập danh sách món', true);
     } finally {
-      setAddingMenu(false);
+      setImportingBulk(false);
     }
   };
 
@@ -243,6 +334,7 @@ export function AdminPanel({
     try {
       const res = await api.deleteMenuItem(adminPin, id);
       onDataUpdated(res.data);
+      if (editingId === id) resetMenuForm();
       onToast('Đã xóa món khỏi thực đơn.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Lỗi xóa món', true);
@@ -350,6 +442,211 @@ export function AdminPanel({
         </label>
       </div>
 
+      {/* Menu Manager (Full CRUD + Bulk Import) */}
+      <div className="space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-extrabold text-stone-900">
+              Quản lý thực đơn — CRUD ({data.menu.length} món)
+            </h3>
+            <p className="text-xs text-stone-500">
+              Thêm mới, sửa tên/giá, đánh dấu hết món, xóa món hoặc dán nhanh menu hàng ngày từ quán.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowBulk((v) => !v);
+              setEditingId(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-xs font-bold text-orange-700 transition hover:bg-orange-100"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            {showBulk ? 'Đóng nhập nhanh' : 'Dán nhanh nhiều món'}
+          </button>
+        </div>
+
+        {/* Bulk paste form */}
+        {showBulk && (
+          <form onSubmit={handleBulkImport} className="space-y-3 rounded-2xl border border-orange-200 bg-orange-50/50 p-4">
+            <p className="text-xs font-bold text-orange-900">
+              Dán nhanh thực đơn từ tin nhắn quán (mỗi dòng 1 món theo dạng: <code>Tên món - Giá</code>)
+            </p>
+            <textarea
+              rows={5}
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              placeholder={'Cơm sườn nướng - 45k\nCơm gà xối mỡ - 48000\nBún bò Huế - 50k\nTrà tắc - 15k'}
+              className="w-full rounded-xl border border-orange-200 bg-white p-3 font-mono text-xs outline-none focus:border-orange-500"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={bulkReplace}
+                  onChange={(e) => setBulkReplace(e.target.checked)}
+                  className="h-4 w-4 accent-orange-500"
+                />
+                Xóa menu cũ hôm nay và thay bằng danh sách này
+              </label>
+              <button
+                type="submit"
+                disabled={importingBulk || !bulkText.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white hover:bg-orange-600 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                {importingBulk ? 'Đang nhập...' : 'Nhập danh sách món'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Create / Edit single dish form */}
+        <form
+          onSubmit={handleSaveMenu}
+          className={`space-y-3 rounded-2xl p-4 ${
+            editingId !== null ? 'border border-amber-300 bg-amber-50/60' : 'bg-stone-50'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold uppercase tracking-wide text-stone-600">
+              {editingId !== null ? '✏️ Đang chỉnh sửa món ăn' : '➕ Thêm món mới'}
+            </p>
+            {editingId !== null && (
+              <button
+                type="button"
+                onClick={resetMenuForm}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 hover:text-stone-800"
+              >
+                <X className="h-3.5 w-3.5" /> Hủy sửa
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {EMOJI_CHOICES.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => setNewEmoji(e)}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
+                  newEmoji === e ? 'bg-orange-500 shadow-xs ring-2 ring-orange-200' : 'bg-white hover:bg-stone-100'
+                }`}
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Tên món (VD: Cơm sườn nướng)"
+              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500 sm:col-span-2"
+              required
+            />
+            <input
+              type="number"
+              step="1000"
+              min="0"
+              value={newPrice}
+              onChange={(e) => setNewPrice(e.target.value)}
+              placeholder="Giá (VNĐ)"
+              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
+              required
+            />
+            <input
+              type="text"
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              placeholder="Mô tả ngắn (tùy chọn)"
+              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500 sm:col-span-2"
+            />
+            <select
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
+            >
+              {CATEGORY_CHOICES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={savingMenu}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-orange-600 disabled:opacity-50"
+          >
+            {editingId !== null ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {savingMenu
+              ? 'Đang lưu...'
+              : editingId !== null
+              ? 'Lưu thay đổi món này'
+              : 'Thêm vào thực đơn'}
+          </button>
+        </form>
+
+        {/* Dish list */}
+        <div className="divide-y divide-stone-100">
+          {data.menu.map((item) => (
+            <div
+              key={item.id}
+              className={`flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition ${
+                editingId === item.id ? 'bg-amber-50' : ''
+              }`}
+            >
+              <div className={`flex items-center gap-3 ${item.is_available ? '' : 'opacity-45'}`}>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-xl">
+                  {item.emoji}
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-stone-900">
+                    {item.name}
+                    {!item.is_available && (
+                      <span className="ml-2 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600">
+                        Hết món
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-stone-500">
+                    {item.category} • <b className="text-orange-600">{formatVnd(item.price)}</b>
+                    {item.description ? ` • ${item.description}` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => startEditItem(item)}
+                  className="rounded-lg border border-stone-200 p-2 text-stone-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                  title="Sửa món ăn"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleAvailable(item.id, item.is_available)}
+                  className="rounded-lg border border-stone-200 p-2 text-stone-600 hover:bg-stone-100"
+                  title={item.is_available ? 'Đánh dấu hết món' : 'Mở bán lại'}
+                >
+                  {item.is_available ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMenu(item.id)}
+                  className="rounded-lg border border-stone-200 p-2 text-stone-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                  title="Xóa món"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Session Info Editor */}
       <form
         onSubmit={handleSaveSession}
@@ -409,120 +706,6 @@ export function AdminPanel({
           {savingSession ? 'Đang lưu...' : 'Lưu thông tin'}
         </button>
       </form>
-
-      {/* Menu Manager */}
-      <div className="space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-xs">
-        <h3 className="text-base font-extrabold text-stone-900">
-          Quản lý thực đơn ({data.menu.length} món)
-        </h3>
-
-        <form onSubmit={handleAddMenu} className="space-y-3 rounded-2xl bg-stone-50 p-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-stone-500">Thêm món mới</p>
-          <div className="flex flex-wrap gap-1.5">
-            {EMOJI_CHOICES.map((e) => (
-              <button
-                key={e}
-                type="button"
-                onClick={() => setNewEmoji(e)}
-                className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
-                  newEmoji === e ? 'bg-orange-500 shadow-xs ring-2 ring-orange-200' : 'bg-white hover:bg-stone-100'
-                }`}
-              >
-                {e}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Tên món (VD: Cơm sườn nướng)"
-              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500 sm:col-span-2"
-              required
-            />
-            <input
-              type="number"
-              step="1000"
-              min="0"
-              value={newPrice}
-              onChange={(e) => setNewPrice(e.target.value)}
-              placeholder="Giá (VNĐ)"
-              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
-              required
-            />
-            <input
-              type="text"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Mô tả ngắn (tùy chọn)"
-              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500 sm:col-span-2"
-            />
-            <select
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
-            >
-              {CATEGORY_CHOICES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="submit"
-            disabled={addingMenu}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-orange-600 disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            {addingMenu ? 'Đang thêm...' : 'Thêm vào thực đơn'}
-          </button>
-        </form>
-
-        <div className="divide-y divide-stone-100">
-          {data.menu.map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-              <div className={`flex items-center gap-3 ${item.is_available ? '' : 'opacity-45'}`}>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-xl">
-                  {item.emoji}
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-stone-900">
-                    {item.name}
-                    {!item.is_available && (
-                      <span className="ml-2 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600">
-                        Hết món
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-xs text-stone-500">
-                    {item.category} • <b className="text-orange-600">{formatVnd(item.price)}</b>
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleToggleAvailable(item.id, item.is_available)}
-                  className="rounded-lg border border-stone-200 p-2 text-stone-600 hover:bg-stone-100"
-                  title={item.is_available ? 'Đánh dấu hết món' : 'Mở bán lại'}
-                >
-                  {item.is_available ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteMenu(item.id)}
-                  className="rounded-lg border border-stone-200 p-2 text-stone-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                  title="Xóa món"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

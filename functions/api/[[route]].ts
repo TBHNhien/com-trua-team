@@ -699,6 +699,59 @@ app.post('/admin/menu', async (c) => {
   return c.json({ ok: true, data: payload }, 201);
 });
 
+app.post('/admin/menu/bulk', async (c) => {
+  if (!verifyAdmin(c.env, c.req.header('x-admin-pin'))) {
+    return c.json({ error: 'Sai mã PIN quản trị.' }, 401);
+  }
+
+  const body = await c.req.json<{
+    date?: string;
+    replace_existing?: boolean;
+    items?: Array<{
+      name: string;
+      description?: string;
+      price: number;
+      category?: string;
+      emoji?: string;
+    }>;
+  }>();
+
+  const items = (body.items || []).filter(
+    (it) => it && typeof it.name === 'string' && it.name.trim() && Number.isFinite(Number(it.price))
+  );
+  if (items.length === 0) {
+    return c.json({ error: 'Danh sách món trống hoặc không đúng định dạng.' }, 400);
+  }
+
+  const date = body.date || getVietnamDateString();
+  const session = await getOrCreateSession(c.env.DB, date);
+
+  if (body.replace_existing) {
+    await c.env.DB.prepare('DELETE FROM menu_items WHERE session_id = ?').bind(session.id).run();
+  }
+
+  const statements = items.map((item, idx) =>
+    c.env.DB
+      .prepare(
+        `INSERT INTO menu_items (session_id, name, description, price, category, emoji, is_available, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+      )
+      .bind(
+        session.id,
+        item.name.trim(),
+        (item.description || '').trim(),
+        Math.max(0, Math.round(Number(item.price))),
+        (item.category || 'Cơm chính').trim(),
+        (item.emoji || '🍱').trim(),
+        idx + 1
+      )
+  );
+
+  await c.env.DB.batch(statements);
+  const payload = await loadSessionPayload(c.env.DB, date, c.env);
+  return c.json({ ok: true, added: items.length, data: payload }, 201);
+});
+
 app.patch('/admin/menu/:id', async (c) => {
   if (!verifyAdmin(c.env, c.req.header('x-admin-pin'))) {
     return c.json({ error: 'Sai mã PIN quản trị.' }, 401);

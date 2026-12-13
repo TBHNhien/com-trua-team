@@ -74,7 +74,12 @@ Vào tab **`Quản trị`** và nhập mã PIN (mặc định: **`1234`**, có t
 3. **B3:** Bấm **`Copy lời mời dán Zalo`** — Dùng khi team chat chủ yếu trên Zalo.
 4. **B4:** Bấm **`Chốt đơn ngay` / `Mở lại đơn`** để khóa hoặc mở đặt cơm bất cứ lúc nào.
 
-> Bên dưới bảng điều khiển Admin, bạn còn có thể sửa **Tên quán**, **Giờ chốt**, **Thông tin chuyển khoản (STK)** và **Thêm / Ẩn (Hết món) / Xóa món ăn**. Sang ngày mới, hệ thống sẽ tự tạo phiên mới và kế thừa thực đơn ngày gần nhất để bạn đỡ mất công nhập lại.
+> Bên dưới bảng điều khiển Admin là khu vực **Quản lý thực đơn (Full CRUD)**:
+> * **Thêm mới (Create):** Thêm từng món (tên, giá, mô tả, danh mục, emoji) hoặc bấm **`Dán nhanh nhiều món`** để copy-paste nguyên danh sách món từ quán (dạng `Cơm sườn nướng - 45k`) nhập 1 lần.
+> * **Xem & Lọc (Read):** Tự đồng bộ realtime lên trang Thực đơn cho toàn bộ nhân viên đặt món.
+> * **Chỉnh sửa (Update):** Bấm biểu tượng **cây bút (✏️)** để sửa tên/giá/mô tả/danh mục, hoặc bấm biểu tượng **con mắt (👁️)** để đánh dấu *Hết món / Mở lại*.
+> * **Xóa (Delete):** Bấm biểu tượng **thùng rác (🗑️)** để xóa món khỏi thực đơn.
+> * Ngoài ra có thể sửa **Tên quán**, **Giờ chốt**, **Thông tin chuyển khoản (STK)**. Sang ngày mới, hệ thống tự tạo phiên mới và kế thừa thực đơn ngày gần nhất để đỡ mất công nhập lại.
 
 ![Bước 4: Trang Quản trị và gửi thông báo Telegram / Zalo](docs/images/buoc-4-quan-tri-telegram.png)
 

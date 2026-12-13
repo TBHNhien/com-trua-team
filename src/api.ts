@@ -88,6 +88,27 @@ export const api = {
     });
   },
 
+  bulkAddMenu(
+    adminPin: string,
+    payload: {
+      date: string;
+      replace_existing?: boolean;
+      items: Array<{
+        name: string;
+        description?: string;
+        price: number;
+        category?: string;
+        emoji?: string;
+      }>;
+    }
+  ): Promise<{ ok: boolean; added: number; data: TodayPayload }> {
+    return request('/api/admin/menu/bulk', {
+      method: 'POST',
+      headers: { 'x-admin-pin': adminPin },
+      body: JSON.stringify(payload),
+    });
+  },
+
   updateMenuItem(
     adminPin: string,
     id: number,
